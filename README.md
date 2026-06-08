@@ -2,104 +2,194 @@
 
 Standalone wrapper for **Wan 2.2 Animate** inference (preprocess + MimicMotion-style tiled generation).
 
-`setup.sh` **copies** code from [LightX2V](../LightX2V) and **symlinks** model/checkpoint dirs only.
+## Quick start (Docker)
 
-## Layout
+Pull the pre-built image from Docker Hub:
 
-```
-WanAnimate/
-├── setup.sh                 # copy code + link models/checkpoints
-├── run.sh                   # launch dev container (same host paths)
-├── dockerfiles/             # copied from LightX2V + Dockerfile_wanimate
-├── scripts/
-│   ├── base.sh              # env vars (PYTHONPATH, DTYPE, CUDA alloc)
-│   ├── run_animate.sh       # preprocess → infer batch loop
-│   └── quant.sh             # merge LoRA + FP8 quantize
-├── configs/
-│   ├── wan_animate.json           # 720p, 3k-iter FP8 ckpt
-│   └── wan_animate_512x256.json    # low-res area preset
-├── data/
-│   ├── reference_images/    # copied from LightX2V (or add your own)
-│   ├── dancing_video/       # copied from LightX2V (or add your own)
-│   └── save_results/        # outputs
-├── models/
-│   └── Wan2.2-Animate-14B/  # symlink → ../Wan2.2-Animate-14B
-├── lightx2v/                # copy of LightX2V/lightx2v
-├── lightx2v_platform/       # copy of LightX2V/lightx2v_platform
-└── tools/preprocess/        # copy of LightX2V/tools/preprocess
-└── tools/convert/           # copy of LightX2V/tools/convert (converter.py)
+```bash
+docker pull itsthanhtung/lightx2v:latest
 ```
 
-## Prerequisites
-
-- GPU with CUDA
-- Python 3.10+
-- Parent repo layout:
-  - `../LightX2V/` — source for code copy
-  - `../Wan2.2-Animate-14B/` — base model + `process_checkpoint/` (symlinked)
-  - FP8 DiT checkpoints under `../LightX2V/Wan2.2-Animate-14B-FP8-*` (symlinked)
-
-## Quick start
+Run an interactive GPU container:
 
 ```bash
 cd WanAnimate
-bash setup.sh
-pip install -r requirements.txt
+bash run.sh
+```
 
+Inside the container:
+
+```bash
+bash setup.sh
 bash scripts/run_animate.sh
 ```
 
-Re-run `bash setup.sh` to refresh copied code from LightX2V after upstream changes.
+> `run.sh` mounts this folder into the container. Adjust volume paths in `run.sh` if your host layout differs.
 
-## Quantize model
+---
 
-Merge LoRA weights and produce FP8 checkpoint (requires prior LoRA merge steps 1–2 if starting from base model):
+## Models
+
+### Base model
+
+You still need the **Wan 2.2 Animate 14B** base weights (for T5, CLIP, VAE, and preprocess checkpoints):
+
+- Mount or place at `models/Wan2.2-Animate-14B/`
+- Must include `process_checkpoint/` for pose/face preprocessing
+
+### Pre-quantized FP8 DiT (recommended)
+
+The fine-tuned FP8 DiT weights are hosted on Hugging Face:
+
+https://huggingface.co/itsthanhtung/storage/blob/main/wan_animate_fp8.safetensors
+
+Clone the repo and copy the checkpoint into WanAnimate:
+
+```bash
+cd WanAnimate
+
+# requires git-lfs
+git lfs install
+git clone https://huggingface.co/itsthanhtung/storage
+
+mkdir -p Wan2.2-Animate-14B-FP8-FT
+cp storage/wan_animate_fp8.safetensors Wan2.2-Animate-14B-FP8-FT/
+```
+
+Or download a single file with the Hugging Face CLI:
+
+```bash
+pip install huggingface_hub
+huggingface-cli download itsthanhtung/storage wan_animate_fp8.safetensors \
+    --local-dir Wan2.2-Animate-14B-FP8-FT
+```
+
+`configs/wan_animate.json` expects the file at:
+
+```
+Wan2.2-Animate-14B-FP8-FT/wan_animate_fp8.safetensors
+```
+
+(path is relative to the WanAnimate root when running inference)
+
+### Quantize your own model (optional)
+
+If you want to merge LoRA and quantize yourself instead of using the Hugging Face checkpoint:
 
 ```bash
 bash setup.sh
 bash scripts/quant.sh
 ```
 
-Output: `Wan2.2-Animate-14B-FP8-FT_12k_data_first_frame_fixed_3k/wan_animate_fp8.safetensors`
+---
 
-## Pipeline
+## Input data
 
-1. **Preprocess** — pose retarget, `src_pose.mp4`, `src_face.mp4`, `src_ref.png`
-2. **Infer** — `python -m lightx2v.infer` with `wan2.2_animate`, MimicMotion tiling, encoder cache
+Place files under `data/`:
 
-Edit `scripts/run_animate.sh`:
+| Path | Content |
+|------|---------|
+| `data/reference_images/08.jpg` | Reference portrait (edit `refer_name` in `scripts/run_animate.sh`) |
+| `data/dancing_video/*.mp4` | Driving motion videos |
 
-| Variable | Purpose |
-|----------|---------|
-| `target_width`, `target_height` | Preprocess pixel **area** (`width × height`) |
-| `config_json` | Inference config (resolution hint + FP8 ckpt path) |
-| `refer_name` | Reference image id under `data/reference_images/` |
+Outputs are written to `data/save_results/`.
 
-## Config notes
+---
 
-- `dit_quantized_ckpt` paths are **relative to WanAnimate root** (run from there).
-- Actual output resolution follows preprocessed `src_pose.mp4` frame size (area-based resize, aspect preserved).
-- MimicMotion tiling: `refert_num=8` latent overlap, encoder outputs cached per tile.
-
-## Docker / tmux
-
-Interactive dev container (preserves host symlinks from `setup.sh`):
+## Run inference
 
 ```bash
-cd WanAnimate
-bash run.sh
-
-# inside container
-bash setup.sh
+bash setup.sh              # copy code from ../LightX2V, link base model
 bash scripts/run_animate.sh
 ```
 
-Build a standalone WanAnimate image (run `bash setup.sh` first so code is present):
+---
+
+## Resolution / video size
+
+**Important:** output video size is **not** controlled by `target_height` / `target_width` in `configs/wan_animate.json`.
+
+Those fields in the JSON config are inference hints only. The actual preprocess and output resolution is set in **`scripts/run_animate.sh`**:
+
+```bash
+target_width=512
+target_height=512
+```
+
+These values are passed to preprocess as `--resolution_area ${target_width} ${target_height}`. They define a **target pixel area** (`width × height`), not exact output dimensions. The final frame size follows the source aspect ratio (snapped to multiples of 16).
+
+To change output resolution, edit `scripts/run_animate.sh` lines 9–10 — **do not** rely on `configs/wan_animate.json` for this.
+
+---
+
+## Config (`configs/wan_animate.json`)
+
+Use this file for inference settings such as:
+
+| Field | Purpose |
+|-------|---------|
+| `infer_steps` | Diffusion steps |
+| `refert_num` | Temporal overlap for MimicMotion-style tiling |
+| `animate_mimicmotion_style` | Enable tiled long-video denoising |
+| `dit_quantized_ckpt` | Path to FP8 DiT weights (relative to WanAnimate root) |
+
+Resolution for generation comes from the preprocessed `src_pose.mp4` (driven by `run_animate.sh`), not from `target_height` / `target_width` in this JSON.
+
+---
+
+## Layout
+
+```
+WanAnimate/
+├── setup.sh                 # copy code + link models/checkpoints
+├── run.sh                   # launch Docker container
+├── dockerfiles/
+├── scripts/
+│   ├── base.sh              # env vars (PYTHONPATH, DTYPE, CUDA alloc)
+│   ├── run_animate.sh       # preprocess → infer batch loop
+│   └── quant.sh             # merge LoRA + FP8 quantize (optional)
+├── configs/
+│   └── wan_animate.json     # inference config (steps, FP8 ckpt, tiling)
+├── data/
+│   ├── reference_images/
+│   ├── dancing_video/
+│   └── save_results/
+├── models/
+│   └── Wan2.2-Animate-14B/  # base model (symlink or mount)
+├── Wan2.2-Animate-14B-FP8-FT/
+│   └── wan_animate_fp8.safetensors   # from Hugging Face
+├── lightx2v/                # copied from LightX2V
+├── lightx2v_platform/
+├── tools/preprocess/
+└── tools/convert/
+```
+
+---
+
+## Local setup (without Docker)
 
 ```bash
 cd WanAnimate
 bash setup.sh
-docker build -f dockerfiles/Dockerfile_wanimate -t wanimate:latest .
+pip install -r requirements.txt
+bash scripts/run_animate.sh
 ```
 
-For the full LightX2V dev image and FP8 checkpoint mounts, use `../LightX2V/run.sh`.
+Re-run `bash setup.sh` to refresh copied code from `../LightX2V` after upstream changes.
+
+---
+
+## Pipeline
+
+1. **Preprocess** — pose retarget → `src_pose.mp4`, `src_face.mp4`, `src_ref.png`
+2. **Infer** — `python -m lightx2v.infer` with MimicMotion-style tiled denoising
+
+---
+
+## Prerequisites
+
+- GPU with CUDA
+- Python 3.10+ (if running locally)
+- Docker + NVIDIA Container Toolkit (if using Docker)
+- Base model: `Wan2.2-Animate-14B` with `process_checkpoint/`
+- FP8 DiT: `wan_animate_fp8.safetensors` from [Hugging Face](https://huggingface.co/itsthanhtung/storage)
