@@ -1,0 +1,27 @@
+FROM lightx2v/lightx2v:25111101-cu128 AS base
+
+WORKDIR /workspace/WanAnimate
+ENV PYTHONPATH=/workspace/WanAnimate
+
+# Animate preprocess + inference deps
+RUN pip install ultralytics moviepy pydub pyannote.audio decord peft onnxruntime-gpu \
+    pandas matplotlib loguru sentencepiece PyWavelets
+
+RUN export COMMIT=0e78a118995e66bb27d78518c4bd9a3e95b4e266 \
+    && export TORCH_CUDA_ARCH_LIST="9.0" \
+    && git clone --depth 1 https://github.com/facebookresearch/sam2.git \
+    && cd sam2 \
+    && git fetch --depth 1 origin $COMMIT \
+    && git checkout $COMMIT \
+    && python setup.py install
+
+RUN pip uninstall pyannote.audio -y \
+    && pip install pyannote.audio==4.0.4 pydub
+
+COPY lightx2v lightx2v
+COPY lightx2v_platform lightx2v_platform
+COPY tools tools
+COPY DWT_IDWT DWT_IDWT
+COPY configs configs
+COPY scripts scripts
+COPY requirements.txt requirements.txt

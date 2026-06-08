@@ -1,0 +1,8 @@
+data/save_results/
+__pycache__/
+*.pyc
+.env
+
+# Symlinked models/checkpoints only
+models/Wan2.2-Animate-14B
+Wan2.2-Animate-14B-FP8*

@@ -1,0 +1,32 @@
+# Core (see ../LightX2V/pyproject.toml)
+numpy
+scipy
+torch<=2.8.0
+torchvision<=0.23.0
+torchaudio<=2.8.0
+diffusers
+transformers
+tokenizers
+tqdm
+accelerate
+safetensors
+opencv-python
+imageio
+imageio-ffmpeg
+einops
+loguru
+qtorch
+ftfy
+decord
+av
+torchada>=0.1.10
+sageattention
+
+# Preprocess (see ../LightX2V/requirements_animate.txt)
+PyWavelets
+peft
+onnxruntime
+pandas
+matplotlib
+sentencepiece
+git+https://github.com/facebookresearch/sam2.git@0e78a118995e66bb27d78518c4bd9a3e95b4e266#egg=SAM-2
